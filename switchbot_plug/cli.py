@@ -12,6 +12,7 @@ from typing import Optional
 
 from .models import PlugMiniData
 from .scanner import SwitchBotPlugScanner
+from .sender import BatchSender
 
 
 def make_json_output(data: PlugMiniData) -> str:
@@ -24,8 +25,16 @@ def make_json_output(data: PlugMiniData) -> str:
     return json.dumps(d, ensure_ascii=False)
 
 
-def handle_packet(data: PlugMiniData, output_json: bool, debug: bool) -> None:
-    """Print parsed packet according to user flags."""
+def handle_packet(
+    data: PlugMiniData,
+    output_json: bool,
+    debug: bool,
+    sender: Optional[BatchSender] = None,
+) -> None:
+    """Print parsed packet according to user flags and optionally enqueue for cloud upload."""
+    if sender is not None:
+        sender.enqueue(data)
+
     if output_json:
         print(make_json_output(data), flush=True)
         return
@@ -55,10 +64,17 @@ async def async_main(args: argparse.Namespace) -> None:
         print(f"Timeout    : {args.timeout} seconds")
     else:
         print("Timeout    : Indefinite (Press Ctrl+C to stop)")
+    sender: Optional[BatchSender] = None
+    if args.worker_url:
+        if not args.token:
+            raise ValueError("--token is required when --worker-url is specified")
+        sender = BatchSender(worker_url=args.worker_url, token=args.token)
+        print(f"Cloud Sync : {sender.endpoint}")
+
     print("------------------------------------------------")
 
     scanner = SwitchBotPlugScanner(
-        callback=lambda data: handle_packet(data, args.json, args.debug),
+        callback=lambda data: handle_packet(data, args.json, args.debug, sender),
         target_mac=args.mac,
         deduplicate=not args.all,
         debug=args.debug,
@@ -93,6 +109,8 @@ async def async_main(args: argparse.Namespace) -> None:
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
     finally:
+        if sender is not None:
+            sender.flush()
         print("\nScan completed.")
 
 
@@ -133,6 +151,18 @@ def main(argv: Optional[list] = None) -> int:
         type=float,
         default=0.0,
         help="Scan timeout in seconds (0 = continuous until Ctrl+C).",
+    )
+    parser.add_argument(
+        "--worker-url",
+        type=str,
+        default=None,
+        help="Cloudflare Worker base URL for batch telemetry upload.",
+    )
+    parser.add_argument(
+        "--token",
+        type=str,
+        default=None,
+        help="Bearer token for Cloudflare Worker authentication.",
     )
 
     args = parser.parse_args(argv)

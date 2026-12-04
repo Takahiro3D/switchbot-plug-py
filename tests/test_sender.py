@@ -1,0 +1,86 @@
+import json
+import urllib.error
+import unittest
+from datetime import datetime, timezone
+
+from switchbot_plug.models import PlugMiniData
+from switchbot_plug.sender import BatchSender
+
+
+def _make_sample(seq: int = 1, power_w: float = 12.3) -> PlugMiniData:
+    return PlugMiniData(
+        mac="0C:4E:A0:36:08:46",
+        ble_rssi=-55,
+        sequence=seq,
+        is_on=True,
+        delay_flag=False,
+        timer_flag=False,
+        sync_utc_time_flag=True,
+        wifi_rssi=80,
+        overload=False,
+        power_w=power_w,
+        timestamp=datetime(2026, 11, 27, 12, 0, seq, tzinfo=timezone.utc),
+    )
+
+
+class TestBatchSender(unittest.TestCase):
+    def test_flushes_when_batch_size_reached(self) -> None:
+        calls: list[tuple[str, str, dict]] = []
+
+        def fake_post(url: str, token: str, payload: bytes, timeout: float) -> int:
+            calls.append((url, token, json.loads(payload.decode("utf-8"))))
+            return 200
+
+        sender = BatchSender(
+            worker_url="https://example.workers.dev/",
+            token="secret-token",
+            max_batch_size=2,
+            flush_interval_sec=300.0,
+            post_fn=fake_post,
+            clock_fn=lambda: 100.0,
+        )
+
+        sender.enqueue(_make_sample(seq=1, power_w=10.0))
+        self.assertEqual(len(calls), 0)
+
+        sender.enqueue(_make_sample(seq=2, power_w=20.0))
+        self.assertEqual(len(calls), 1)
+        url, token, body = calls[0]
+        self.assertEqual(url, "https://example.workers.dev/v1/readings/batch")
+        self.assertEqual(token, "secret-token")
+        self.assertEqual(len(body["readings"]), 2)
+        self.assertEqual(body["readings"][0]["sequence"], 1)
+        self.assertEqual(body["readings"][1]["power_w"], 20.0)
+
+    def test_retains_queue_on_failure_and_retries(self) -> None:
+        attempt = 0
+
+        def flaky_post(url: str, token: str, payload: bytes, timeout: float) -> int:
+            nonlocal attempt
+            attempt += 1
+            if attempt == 1:
+                raise urllib.error.URLError("network down")
+            return 200
+
+        sender = BatchSender(
+            worker_url="http://localhost:8787",
+            token="tok",
+            max_batch_size=2,
+            flush_interval_sec=300.0,
+            post_fn=flaky_post,
+            clock_fn=lambda: 100.0,
+        )
+
+        sender.enqueue(_make_sample(seq=1))
+        sender.enqueue(_make_sample(seq=2))
+        self.assertEqual(attempt, 1)
+        self.assertEqual(len(sender._queue), 2)
+
+        ok = sender.flush()
+        self.assertTrue(ok)
+        self.assertEqual(attempt, 2)
+        self.assertEqual(len(sender._queue), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
