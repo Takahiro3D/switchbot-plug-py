@@ -73,8 +73,14 @@ python main.py \
 
 クライアントは最大60件ずつ `POST /v1/readings/batch` に送信します。
 バッファが60件に達した場合、またはパケット受信時に最終送信から5分経過した場合に送信します。
-ネットワークエラーやWorkerエラー時は未送信データをキューに保持し、次回送信時に再試行します。
-終了時にも最終送信を実行します。
+未送信データはデフォルトでSQLiteキューに保存され、Workerから成功応答を受け取った後に削除されます。
+そのため、ネットワークエラー、プロセス再起動、電源断の後もキューから再送できます。
+終了時にも最終送信を試みます。
+
+SQLiteファイルはユーザーごとのアプリケーション状態ディレクトリに作成されます
+（macOSでは `~/Library/Application Support/SwitchBot Plug/queue.sqlite3`）。
+保存先は `--queue-db-path /path/to/queue.sqlite3` で変更できます。
+永続化が不要な場合は `--queue-backend memory` を指定できますが、プロセス終了時に未送信データは失われます。
 
 事前にWorkerのデプロイとAPIトークンの設定が必要です。
 クライアントは `Authorization: Bearer <token>` を送信し、トークンをテレメトリ本文に含めません。
@@ -105,6 +111,9 @@ Timeout    : Indefinite (Press Ctrl+C to stop)
 
 ```text
 usage: switchbot-plug [-h] [-m MAC] [-a] [-d] [-j] [-t TIMEOUT]
+                      [--worker-url WORKER_URL] [--token TOKEN]
+                      [--queue-backend {sqlite,memory}]
+                      [--queue-db-path QUEUE_DB_PATH]
 
 SwitchBot Plug Mini BLE Advertisement Scanner (Cross-platform Python)
 
@@ -115,6 +124,13 @@ options:
   -d, --debug           Enable debug logs and hex dump of raw advertisement payload.
   -j, --json            Output data as newline-delimited JSON objects.
   -t, --timeout TIMEOUT Scan timeout in seconds (0 = continuous until Ctrl+C).
+  --worker-url WORKER_URL
+                        Cloudflare Worker base URL for batch telemetry upload.
+  --token TOKEN         Bearer token for Cloudflare Worker authentication.
+  --queue-backend {sqlite,memory}
+                        Upload queue storage backend (default: sqlite).
+  --queue-db-path QUEUE_DB_PATH
+                        SQLite upload queue path (default: per-user application state directory).
 ```
 
 #### 例1: 特定の MAC アドレスのみフィルタリング

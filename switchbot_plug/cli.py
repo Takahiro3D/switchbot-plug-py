@@ -68,8 +68,18 @@ async def async_main(args: argparse.Namespace) -> None:
     if args.worker_url:
         if not args.token:
             raise ValueError("--token is required when --worker-url is specified")
-        sender = BatchSender(worker_url=args.worker_url, token=args.token)
+        sender = BatchSender(
+            worker_url=args.worker_url,
+            token=args.token,
+            queue_backend=args.queue_backend,
+            queue_path=args.queue_db_path,
+        )
         print(f"Cloud Sync : {sender.endpoint}")
+        if sender.queue_backend == "sqlite":
+            print(f"Upload Queue: SQLite ({sender.queue_path})")
+        else:
+            print("Upload Queue: memory (not persistent)")
+        print(f"Pending readings: {sender.pending_count}")
 
     print("------------------------------------------------")
 
@@ -110,7 +120,10 @@ async def async_main(args: argparse.Namespace) -> None:
         await asyncio.gather(task, return_exceptions=True)
     finally:
         if sender is not None:
-            sender.flush()
+            try:
+                sender.flush()
+            finally:
+                sender.close()
         print("\nScan completed.")
 
 
@@ -163,6 +176,18 @@ def main(argv: Optional[list] = None) -> int:
         type=str,
         default=None,
         help="Bearer token for Cloudflare Worker authentication.",
+    )
+    parser.add_argument(
+        "--queue-backend",
+        choices=("sqlite", "memory"),
+        default="sqlite",
+        help="Upload queue storage backend (default: sqlite).",
+    )
+    parser.add_argument(
+        "--queue-db-path",
+        type=str,
+        default=None,
+        help="SQLite upload queue path (default: per-user application state directory).",
     )
 
     args = parser.parse_args(argv)

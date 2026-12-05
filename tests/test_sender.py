@@ -1,7 +1,9 @@
 import json
+import tempfile
 import urllib.error
 import unittest
 from datetime import datetime, timezone
+from pathlib import Path
 
 from switchbot_plug.models import PlugMiniData
 from switchbot_plug.sender import BatchSender
@@ -36,6 +38,19 @@ class TestBatchSender(unittest.TestCase):
                 max_batch_size=201,
             )
 
+    def test_memory_queue_rejects_overflow_without_dropping_data(self) -> None:
+        sender = BatchSender(
+            worker_url="http://localhost:8787",
+            token="tok",
+            max_queue_size=1,
+            queue_backend="memory",
+            clock_fn=lambda: 100.0,
+        )
+        sender.enqueue(_make_sample(seq=1))
+        with self.assertRaises(OverflowError):
+            sender.enqueue(_make_sample(seq=2))
+        self.assertEqual(sender.pending_count, 1)
+
     def test_flushes_when_batch_size_reached(self) -> None:
         calls: list[tuple[str, str, dict]] = []
 
@@ -48,6 +63,7 @@ class TestBatchSender(unittest.TestCase):
             token="secret-token",
             max_batch_size=2,
             flush_interval_sec=300.0,
+            queue_backend="memory",
             post_fn=fake_post,
             clock_fn=lambda: 100.0,
         )
@@ -79,6 +95,7 @@ class TestBatchSender(unittest.TestCase):
             token="tok",
             max_batch_size=2,
             flush_interval_sec=300.0,
+            queue_backend="memory",
             post_fn=flaky_post,
             clock_fn=lambda: 100.0,
         )
@@ -86,12 +103,58 @@ class TestBatchSender(unittest.TestCase):
         sender.enqueue(_make_sample(seq=1))
         sender.enqueue(_make_sample(seq=2))
         self.assertEqual(attempt, 1)
-        self.assertEqual(len(sender._queue), 2)
+        self.assertEqual(sender.pending_count, 2)
 
         ok = sender.flush()
         self.assertTrue(ok)
         self.assertEqual(attempt, 2)
-        self.assertEqual(len(sender._queue), 0)
+        self.assertEqual(sender.pending_count, 0)
+        sender.close()
+
+    def test_sqlite_queue_survives_sender_restart(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            queue_path = str(Path(temp_dir) / "queue.sqlite3")
+            first = BatchSender(
+                worker_url="http://localhost:8787",
+                token="tok",
+                queue_path=queue_path,
+                max_batch_size=2,
+                flush_interval_sec=300.0,
+                clock_fn=lambda: 100.0,
+            )
+            first.enqueue(_make_sample(seq=1))
+            self.assertEqual(first.pending_count, 1)
+            first.close()
+
+            rejected = BatchSender(
+                worker_url="http://localhost:8787",
+                token="tok",
+                queue_path=queue_path,
+                post_fn=lambda url, token, payload, timeout: 503,
+                clock_fn=lambda: 100.0,
+            )
+            self.assertFalse(rejected.flush())
+            self.assertEqual(rejected.pending_count, 1)
+            rejected.close()
+
+            calls: list[dict] = []
+
+            def fake_post(url: str, token: str, payload: bytes, timeout: float) -> int:
+                calls.append(json.loads(payload.decode("utf-8")))
+                return 200
+
+            restarted = BatchSender(
+                worker_url="http://localhost:8787",
+                token="tok",
+                queue_path=queue_path,
+                post_fn=fake_post,
+                clock_fn=lambda: 100.0,
+            )
+            self.assertEqual(restarted.pending_count, 1)
+            self.assertTrue(restarted.flush())
+            self.assertEqual(calls[0]["readings"][0]["sequence"], 1)
+            self.assertEqual(restarted.pending_count, 0)
+            restarted.close()
 
 
 if __name__ == "__main__":

@@ -4,10 +4,15 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import sqlite3
+import sys
 import time
 import urllib.error
 import urllib.request
 from collections import deque
+from itertools import islice
+from pathlib import Path
 from typing import Callable, Optional
 
 from .models import PlugMiniData
@@ -19,6 +24,19 @@ DEFAULT_FLUSH_INTERVAL_SEC = 300.0
 DEFAULT_MAX_QUEUE_SIZE = 1000
 DEFAULT_TIMEOUT_SEC = 10.0
 WORKER_MAX_BATCH_SIZE = 200
+
+
+def default_queue_db_path() -> Path:
+    """Return a persistent, per-user path for the SQLite upload queue."""
+    if sys.platform == "darwin":
+        state_dir = Path.home() / "Library" / "Application Support" / "SwitchBot Plug"
+    elif os.name == "nt":
+        state_dir = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
+        state_dir /= "SwitchBot Plug"
+    else:
+        state_dir = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local" / "state"))
+        state_dir /= "switchbot-plug"
+    return state_dir / "queue.sqlite3"
 
 
 def serialize_reading(data: PlugMiniData) -> dict:
@@ -65,6 +83,8 @@ class BatchSender:
         flush_interval_sec: float = DEFAULT_FLUSH_INTERVAL_SEC,
         max_queue_size: int = DEFAULT_MAX_QUEUE_SIZE,
         timeout_sec: float = DEFAULT_TIMEOUT_SEC,
+        queue_backend: str = "sqlite",
+        queue_path: Optional[str] = None,
         post_fn: Optional[Callable[[str, str, bytes, float], int]] = None,
         clock_fn: Callable[[], float] = time.monotonic,
     ) -> None:
@@ -82,6 +102,8 @@ class BatchSender:
             raise ValueError("max_queue_size must be at least 1")
         if timeout_sec <= 0:
             raise ValueError("timeout_sec must be greater than 0")
+        if queue_backend not in ("sqlite", "memory"):
+            raise ValueError("queue_backend must be 'sqlite' or 'memory'")
 
         base = worker_url.rstrip("/")
         self.endpoint = f"{base}/v1/readings/batch"
@@ -91,44 +113,118 @@ class BatchSender:
         self.timeout_sec = timeout_sec
         self._post_fn = post_fn or _default_post
         self._clock_fn = clock_fn
-        self._queue: deque[dict] = deque(maxlen=max_queue_size)
+        self.queue_backend = queue_backend
+        self.max_queue_size = max_queue_size
+        self.queue_path: Optional[Path] = None
+        self._queue: deque[dict] = deque()
+        self._db: Optional[sqlite3.Connection] = None
+        if queue_backend == "sqlite":
+            self.queue_path = (
+                Path(queue_path).expanduser() if queue_path else default_queue_db_path()
+            )
+            self.queue_path.parent.mkdir(parents=True, exist_ok=True)
+            self._db = sqlite3.connect(str(self.queue_path))
+            self._db.execute("PRAGMA synchronous = FULL")
+            self._db.execute(
+                """
+                CREATE TABLE IF NOT EXISTS pending_readings (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    payload TEXT NOT NULL
+                )
+                """
+            )
+            self._db.commit()
         self._last_flush_at: float = self._clock_fn()
 
     def enqueue(self, data: PlugMiniData) -> None:
         """Add a reading to the buffer and flush if batch size or interval is reached."""
-        self._queue.append(serialize_reading(data))
+        reading = serialize_reading(data)
+        if self._db is not None:
+            self._db.execute(
+                "INSERT INTO pending_readings (payload) VALUES (?)",
+                (json.dumps(reading, separators=(",", ":")),),
+            )
+            self._db.commit()
+        else:
+            if len(self._queue) >= self.max_queue_size:
+                raise OverflowError(
+                    f"In-memory upload queue is full ({self.max_queue_size} readings)"
+                )
+            self._queue.append(reading)
+
         now = self._clock_fn()
         if (
-            len(self._queue) >= self.max_batch_size
+            self.pending_count >= self.max_batch_size
             or (now - self._last_flush_at) >= self.flush_interval_sec
         ):
             self.flush()
 
+    @property
+    def pending_count(self) -> int:
+        """Return the number of readings waiting to be uploaded."""
+        if self._db is not None:
+            row = self._db.execute("SELECT COUNT(*) FROM pending_readings").fetchone()
+            return int(row[0])
+        return len(self._queue)
+
+    def _next_chunk(self, chunk_size: int) -> tuple[list[dict], list[int]]:
+        if self._db is not None:
+            rows = self._db.execute(
+                "SELECT id, payload FROM pending_readings ORDER BY id LIMIT ?",
+                (chunk_size,),
+            ).fetchall()
+            return [json.loads(row[1]) for row in rows], [int(row[0]) for row in rows]
+        return list(islice(self._queue, chunk_size)), []
+
+    def _acknowledge(self, row_ids: list[int], count: int) -> None:
+        if self._db is not None:
+            placeholders = ",".join("?" for _ in row_ids)
+            self._db.execute(
+                f"DELETE FROM pending_readings WHERE id IN ({placeholders})",
+                row_ids,
+            )
+            self._db.commit()
+            return
+        for _ in range(count):
+            self._queue.popleft()
+
     def flush(self) -> bool:
         """Send buffered readings in chunks up to max_batch_size. Returns True on success."""
-        if not self._queue:
+        if self.pending_count == 0:
             self._last_flush_at = self._clock_fn()
             return True
 
-        while self._queue:
-            chunk_size = min(len(self._queue), self.max_batch_size)
-            chunk = [self._queue[i] for i in range(chunk_size)]
+        while self.pending_count:
+            chunk_size = min(self.pending_count, self.max_batch_size)
+            chunk, row_ids = self._next_chunk(chunk_size)
             body = json.dumps({"readings": chunk}, separators=(",", ":")).encode("utf-8")
 
             try:
                 status = self._post_fn(self.endpoint, self.token, body, self.timeout_sec)
                 if 200 <= status < 300:
-                    for _ in range(chunk_size):
-                        self._queue.popleft()
+                    self._acknowledge(row_ids, chunk_size)
                     logger.debug("Flushed %d readings to %s (status=%d)", chunk_size, self.endpoint, status)
                 else:
-                    logger.warning("Worker returned HTTP %d; keeping %d readings in queue", status, len(self._queue))
+                    logger.warning(
+                        "Worker returned HTTP %d; keeping %d readings in queue",
+                        status,
+                        self.pending_count,
+                    )
                     self._last_flush_at = self._clock_fn()
                     return False
             except (urllib.error.URLError, TimeoutError, OSError) as exc:
-                logger.warning("Failed to flush readings (%s); keeping %d in queue", exc, len(self._queue))
+                logger.warning(
+                    "Failed to flush readings (%s); keeping %d in queue",
+                    exc,
+                    self.pending_count,
+                )
                 self._last_flush_at = self._clock_fn()
                 return False
 
         self._last_flush_at = self._clock_fn()
         return True
+
+    def close(self) -> None:
+        """Close the persistent queue database, if one is in use."""
+        if self._db is not None:
+            self._db.close()

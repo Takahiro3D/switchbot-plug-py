@@ -72,8 +72,15 @@ python main.py \
 The client buffers readings and sends up to 60 per request to
 `POST /v1/readings/batch`. It flushes when the buffer reaches 60 readings or
 when five minutes have elapsed between packets. It retains unsent readings after
-network or Worker errors and retries on the next flush. On shutdown it performs
-a final flush.
+network or Worker errors and retries on the next flush. By default, pending
+readings are persisted in a SQLite queue and removed only after a successful
+Worker response, so they survive process restarts and power loss. On shutdown
+the client also performs a final flush.
+
+The SQLite queue is stored under the current user's application state directory
+by default (`~/Library/Application Support/SwitchBot Plug/queue.sqlite3` on
+macOS). Override the location with `--queue-db-path /path/to/queue.sqlite3`.
+Use `--queue-backend memory` only when persistence is not required.
 
 The Worker and its API token must be deployed/configured first. The client
 sends `Authorization: Bearer <token>` and never exposes the token in telemetry
@@ -105,6 +112,9 @@ Timeout    : Indefinite (Press Ctrl+C to stop)
 
 ```text
 usage: switchbot-plug [-h] [-m MAC] [-a] [-d] [-j] [-t TIMEOUT]
+                      [--worker-url WORKER_URL] [--token TOKEN]
+                      [--queue-backend {sqlite,memory}]
+                      [--queue-db-path QUEUE_DB_PATH]
 
 SwitchBot Plug Mini BLE Advertisement Scanner (Cross-platform Python)
 
@@ -115,6 +125,13 @@ options:
   -d, --debug           Enable debug logs and hex dump of raw advertisement payload.
   -j, --json            Output data as newline-delimited JSON objects.
   -t, --timeout TIMEOUT Scan timeout in seconds (0 = continuous until Ctrl+C).
+  --worker-url WORKER_URL
+                        Cloudflare Worker base URL for batch telemetry upload.
+  --token TOKEN         Bearer token for Cloudflare Worker authentication.
+  --queue-backend {sqlite,memory}
+                        Upload queue storage backend (default: sqlite).
+  --queue-db-path QUEUE_DB_PATH
+                        SQLite upload queue path (default: per-user application state directory).
 ```
 
 #### Filter by Specific MAC Address
