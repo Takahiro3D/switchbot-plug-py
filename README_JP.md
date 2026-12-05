@@ -3,7 +3,6 @@
 [English](README.md) | [日本語](README_JP.md)
 
 SwitchBot プラグミニ（JP/US）のアドバタイズパケット（BLE Advertisement）を受信し、消費電力やリレー状態（ON/OFF）などをリアルタイムにパース・取得するPythonプログラムです。
-macOS, Linux, Windows などのマルチプラットフォームで動作するように実装されています。
 
 ---
 
@@ -38,6 +37,13 @@ macOS, Linux, Windows などのマルチプラットフォームで動作する�
 | **Flags** | `bool` | ディレイタイマー、通常タイマー、UTC時刻同期フラグ |
 | **Wi-Fi RSSI** | `int` | プラグ本体が受信している Wi-Fi 信号強度 |
 | **BLE RSSI** | `int` (dBm) | スキャン端末側の BLE 受信電波強度 |
+
+---
+
+## 必要要件
+
+- CPython 3.9 以降
+- Bleak が対応する OS と Bluetooth アダプター（macOS / CoreBluetooth、Linux / BlueZ、Windows 10/11 / WinRT）
 
 ---
 
