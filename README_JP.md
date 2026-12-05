@@ -60,6 +60,25 @@ pip install -r requirements.txt
 
 ## 使い方
 
+### クラウドへのアップロード
+
+Cloudflare Worker のベースURLと Bearer トークンを指定すると、
+解析済みのテレメトリを Worker に転送できます。
+
+```bash
+python main.py \
+  --worker-url https://your-worker.workers.dev \
+  --token "$SWITCHBOT_PLUG_API_TOKEN"
+```
+
+クライアントは最大60件ずつ `POST /v1/readings/batch` に送信します。
+バッファが60件に達した場合、またはパケット受信時に最終送信から5分経過した場合に送信します。
+ネットワークエラーやWorkerエラー時は未送信データをキューに保持し、次回送信時に再試行します。
+終了時にも最終送信を実行します。
+
+事前にWorkerのデプロイとAPIトークンの設定が必要です。
+クライアントは `Authorization: Bearer <token>` を送信し、トークンをテレメトリ本文に含めません。
+
 ### 基本的な実行（周囲の全プラグミニをスキャン）
 
 ```bash

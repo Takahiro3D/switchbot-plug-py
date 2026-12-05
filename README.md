@@ -58,6 +58,27 @@ pip install -r requirements.txt
 
 ## Usage
 
+### Cloud upload
+
+Forward parsed readings to a Cloudflare Worker by supplying the Worker base URL
+and an API bearer token:
+
+```bash
+python main.py \
+  --worker-url https://your-worker.workers.dev \
+  --token "$SWITCHBOT_PLUG_API_TOKEN"
+```
+
+The client buffers readings and sends up to 60 per request to
+`POST /v1/readings/batch`. It flushes when the buffer reaches 60 readings or
+when five minutes have elapsed between packets. It retains unsent readings after
+network or Worker errors and retries on the next flush. On shutdown it performs
+a final flush.
+
+The Worker and its API token must be deployed/configured first. The client
+sends `Authorization: Bearer <token>` and never exposes the token in telemetry
+payloads.
+
 ### Basic Scan (Monitor all nearby Plug Minis)
 
 ```bash

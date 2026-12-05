@@ -18,6 +18,7 @@ DEFAULT_MAX_BATCH_SIZE = 60
 DEFAULT_FLUSH_INTERVAL_SEC = 300.0
 DEFAULT_MAX_QUEUE_SIZE = 1000
 DEFAULT_TIMEOUT_SEC = 10.0
+WORKER_MAX_BATCH_SIZE = 200
 
 
 def serialize_reading(data: PlugMiniData) -> dict:
@@ -67,6 +68,21 @@ class BatchSender:
         post_fn: Optional[Callable[[str, str, bytes, float], int]] = None,
         clock_fn: Callable[[], float] = time.monotonic,
     ) -> None:
+        if not worker_url or not worker_url.strip():
+            raise ValueError("worker_url must not be empty")
+        if not token:
+            raise ValueError("token must not be empty")
+        if not 1 <= max_batch_size <= WORKER_MAX_BATCH_SIZE:
+            raise ValueError(
+                f"max_batch_size must be between 1 and {WORKER_MAX_BATCH_SIZE}"
+            )
+        if flush_interval_sec < 0:
+            raise ValueError("flush_interval_sec must not be negative")
+        if max_queue_size < 1:
+            raise ValueError("max_queue_size must be at least 1")
+        if timeout_sec <= 0:
+            raise ValueError("timeout_sec must be greater than 0")
+
         base = worker_url.rstrip("/")
         self.endpoint = f"{base}/v1/readings/batch"
         self.token = token

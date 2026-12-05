@@ -24,6 +24,18 @@ def _make_sample(seq: int = 1, power_w: float = 12.3) -> PlugMiniData:
 
 
 class TestBatchSender(unittest.TestCase):
+    def test_rejects_invalid_configuration(self) -> None:
+        with self.assertRaises(ValueError):
+            BatchSender(worker_url="", token="tok")
+        with self.assertRaises(ValueError):
+            BatchSender(worker_url="https://example.workers.dev", token="")
+        with self.assertRaises(ValueError):
+            BatchSender(
+                worker_url="https://example.workers.dev",
+                token="tok",
+                max_batch_size=201,
+            )
+
     def test_flushes_when_batch_size_reached(self) -> None:
         calls: list[tuple[str, str, dict]] = []
 
