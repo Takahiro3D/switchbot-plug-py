@@ -19,3 +19,6 @@ dev = [
 
 [project.scripts]
 switchbot-plug = "switchbot_plug.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["switchbot_plug*"]

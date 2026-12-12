@@ -50,6 +50,34 @@ Passively monitors and parses real-time power consumption, relay state (ON/OFF),
 
 ## Installation & Setup
 
+### CLI Tool (Recommended)
+
+Install directly from GitHub Releases using `pipx` or `uv`:
+
+```bash
+pipx install git+https://github.com/Takahiro3D/switchbot-plug-py
+# or
+uv tool install git+https://github.com/Takahiro3D/switchbot-plug-py
+```
+
+Run `switchbot-plug --help` to verify installation.
+
+#### macOS Background Service (`launchd`)
+
+A generic `launchd` template is provided in [`contrib/macos/com.example.switchbot-plug.plist.template`](contrib/macos/com.example.switchbot-plug.plist.template):
+
+```bash
+sed -e "s/__USER__/$USER/g" \
+    -e "s|__WORKER_URL__|https://your-worker.workers.dev|g" \
+    -e "s/__API_TOKEN__/your-api-token/g" \
+    contrib/macos/com.example.switchbot-plug.plist.template \
+    > ~/Library/LaunchAgents/com.example.switchbot-plug.plist
+
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.example.switchbot-plug.plist
+```
+
+### From Source (Development)
+
 ```bash
 cd switchbot-plug-py
 
@@ -58,7 +86,7 @@ python3 -m venv .venv
 source .venv/bin/activate  # On Windows: .venv\Scripts\activate
 
 # Install dependencies
-pip install -r requirements.txt
+pip install -e ".[dev]"
 ```
 
 ---

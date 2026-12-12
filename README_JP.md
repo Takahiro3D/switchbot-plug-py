@@ -49,7 +49,33 @@ SwitchBot プラグミニ（JP/US）のアドバタイズパケット（BLE Adve
 
 ## インストール & セットアップ
 
-### 仮想環境の作成とライブラリ導入
+### CLI ツールとしてインストール（推奨）
+
+`pipx` または `uv` を使って GitHub から直接インストールできます：
+
+```bash
+pipx install git+https://github.com/Takahiro3D/switchbot-plug-py
+# または
+uv tool install git+https://github.com/Takahiro3D/switchbot-plug-py
+```
+
+インストール後、`switchbot-plug --help` で動作確認できます。
+
+#### macOS 常駐起動（`launchd`）
+
+汎用テンプレートを [`contrib/macos/com.example.switchbot-plug.plist.template`](contrib/macos/com.example.switchbot-plug.plist.template) に用意しています：
+
+```bash
+sed -e "s/__USER__/$USER/g" \
+    -e "s|__WORKER_URL__|https://your-worker.workers.dev|g" \
+    -e "s/__API_TOKEN__/your-api-token/g" \
+    contrib/macos/com.example.switchbot-plug.plist.template \
+    > ~/Library/LaunchAgents/com.example.switchbot-plug.plist
+
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.example.switchbot-plug.plist
+```
+
+### ソースコードから実行（開発用）
 
 ```bash
 cd switchbot-plug-py
@@ -59,7 +85,7 @@ python3 -m venv .venv
 source .venv/bin/activate  # Windows の場合は .venv\Scripts\activate
 
 # 依存パッケージのインストール
-pip install -r requirements.txt
+pip install -e ".[dev]"
 ```
 
 ---
