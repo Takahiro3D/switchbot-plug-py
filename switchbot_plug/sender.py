@@ -68,7 +68,14 @@ def _default_post(url: str, token: str, payload: bytes, timeout: float) -> int:
             "User-Agent": "switchbot-plug-py/0.1",
         },
     )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    # urllib's default opener follows redirects, which can turn an authentication
+    # redirect into a misleading 200 response from a login page.
+    class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            return None
+
+    opener = urllib.request.build_opener(_NoRedirectHandler)
+    with opener.open(req, timeout=timeout) as resp:
         return resp.status
 
 
