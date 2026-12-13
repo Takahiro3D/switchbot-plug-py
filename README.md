@@ -52,7 +52,7 @@ Passively monitors and parses real-time power consumption, relay state (ON/OFF),
 
 ### CLI Tool (Recommended)
 
-Install directly from GitHub Releases using `pipx` or `uv`:
+Install directly from this repository using `pipx` or `uv`:
 
 ```bash
 pipx install git+https://github.com/Takahiro3D/switchbot-plug-py
