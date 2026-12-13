@@ -42,6 +42,10 @@ def default_queue_db_path() -> Path:
 def serialize_reading(data: PlugMiniData) -> dict:
     """Convert PlugMiniData into the Worker /v1/readings/batch JSON schema."""
     ts_ms = int(data.timestamp.timestamp() * 1000)
+    ble_rssi = data.ble_rssi
+    if ble_rssi is not None and not (-128 <= ble_rssi <= 0):
+        logger.debug("Ignoring out-of-range ble_rssi=%s; sending null", ble_rssi)
+        ble_rssi = None
     return {
         "mac": data.mac,
         "ts_ms": ts_ms,
@@ -53,7 +57,7 @@ def serialize_reading(data: PlugMiniData) -> dict:
         "timer_flag": data.timer_flag,
         "sync_utc_time_flag": data.sync_utc_time_flag,
         "wifi_rssi": data.wifi_rssi,
-        "ble_rssi": data.ble_rssi,
+        "ble_rssi": ble_rssi,
     }
 
 
@@ -195,6 +199,45 @@ class BatchSender:
         for _ in range(count):
             self._queue.popleft()
 
+    def _post_chunk(self, chunk: list[dict]) -> tuple[Optional[int], Optional[str]]:
+        body = json.dumps({"readings": chunk}, separators=(",", ":")).encode("utf-8")
+        try:
+            status = self._post_fn(self.endpoint, self.token, body, self.timeout_sec)
+            return status, None
+        except urllib.error.HTTPError as exc:
+            detail = ""
+            try:
+                detail = exc.read().decode("utf-8", errors="replace").strip()
+            except Exception:
+                detail = ""
+            return exc.code, detail or str(exc)
+
+    def _flush_single_items(self, chunk: list[dict], row_ids: list[int]) -> bool:
+        """Send a rejected batch one item at a time to isolate 400 Bad Request records."""
+        for idx, item in enumerate(chunk):
+            item_ids = [row_ids[idx]] if row_ids else []
+            status, detail = self._post_chunk([item])
+            if status is None:
+                return False
+            if 200 <= status < 300:
+                self._acknowledge(item_ids, 1)
+            elif status == 400:
+                logger.error(
+                    "Dropping invalid reading after HTTP 400 (%s): %s",
+                    detail or "Bad Request",
+                    json.dumps(item, separators=(",", ":")),
+                )
+                self._acknowledge(item_ids, 1)
+            else:
+                logger.warning(
+                    "Worker returned HTTP %d%s; keeping %d readings in queue",
+                    status,
+                    f" ({detail})" if detail else "",
+                    self.pending_count,
+                )
+                return False
+        return True
+
     def flush(self) -> bool:
         """Send buffered readings in chunks up to max_batch_size. Returns True on success."""
         if self.pending_count == 0:
@@ -204,17 +247,29 @@ class BatchSender:
         while self.pending_count:
             chunk_size = min(self.pending_count, self.max_batch_size)
             chunk, row_ids = self._next_chunk(chunk_size)
-            body = json.dumps({"readings": chunk}, separators=(",", ":")).encode("utf-8")
 
             try:
-                status = self._post_fn(self.endpoint, self.token, body, self.timeout_sec)
+                status, detail = self._post_chunk(chunk)
+                if status is None:
+                    self._last_flush_at = self._clock_fn()
+                    return False
                 if 200 <= status < 300:
                     self._acknowledge(row_ids, chunk_size)
                     logger.debug("Flushed %d readings to %s (status=%d)", chunk_size, self.endpoint, status)
+                elif status == 400:
+                    logger.warning(
+                        "Worker returned HTTP 400 (%s) for batch of %d; isolating invalid reading(s)",
+                        detail or "Bad Request",
+                        chunk_size,
+                    )
+                    if not self._flush_single_items(chunk, row_ids):
+                        self._last_flush_at = self._clock_fn()
+                        return False
                 else:
                     logger.warning(
-                        "Worker returned HTTP %d; keeping %d readings in queue",
+                        "Worker returned HTTP %d%s; keeping %d readings in queue",
                         status,
+                        f" ({detail})" if detail else "",
                         self.pending_count,
                     )
                     self._last_flush_at = self._clock_fn()
