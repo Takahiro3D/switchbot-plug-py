@@ -1,8 +1,10 @@
 import json
+import threading
 import tempfile
 import urllib.error
 import unittest
 from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 from switchbot_plug.models import PlugMiniData
@@ -26,6 +28,48 @@ def _make_sample(seq: int = 1, power_w: float = 12.3) -> PlugMiniData:
 
 
 class TestBatchSender(unittest.TestCase):
+    def test_default_post_does_not_follow_redirect_and_retains_sqlite_queue(self) -> None:
+        requests: list[str] = []
+
+        class RedirectHandler(BaseHTTPRequestHandler):
+            def do_POST(self) -> None:
+                requests.append(self.command)
+                self.send_response(302)
+                self.send_header("Location", "/login")
+                self.end_headers()
+
+            def do_GET(self) -> None:
+                requests.append(self.path)
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"login page")
+
+            def log_message(self, format: str, *args: object) -> None:
+                pass
+
+        server = HTTPServer(("127.0.0.1", 0), RedirectHandler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with tempfile.TemporaryDirectory() as temp_dir:
+                sender = BatchSender(
+                    worker_url=f"http://127.0.0.1:{server.server_port}",
+                    token="tok",
+                    queue_path=str(Path(temp_dir) / "queue.sqlite3"),
+                    flush_interval_sec=300.0,
+                    clock_fn=lambda: 100.0,
+                )
+                sender.enqueue(_make_sample())
+
+                self.assertFalse(sender.flush())
+                self.assertEqual(sender.pending_count, 1)
+                self.assertEqual(requests, ["POST"])
+                sender.close()
+        finally:
+            server.shutdown()
+            thread.join()
+            server.server_close()
+
     def test_rejects_invalid_configuration(self) -> None:
         with self.assertRaises(ValueError):
             BatchSender(worker_url="", token="tok")
