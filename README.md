@@ -52,7 +52,17 @@ Passively monitors and parses real-time power consumption, relay state (ON/OFF),
 
 ### CLI Tool (Recommended)
 
-Install directly from this repository using `pipx` or `uv`:
+#### From GitHub Releases
+
+Download the `.whl` file from the [Releases page](https://github.com/Takahiro3D/switchbot-plug-py/releases) and install it. Replace `X.Y.Z` with the release version:
+
+```bash
+pipx install https://github.com/Takahiro3D/switchbot-plug-py/releases/download/vX.Y.Z/switchbot_plug_py-X.Y.Z-py3-none-any.whl
+# or
+uv tool install https://github.com/Takahiro3D/switchbot-plug-py/releases/download/vX.Y.Z/switchbot_plug_py-X.Y.Z-py3-none-any.whl
+```
+
+#### From the Latest Source
 
 ```bash
 pipx install git+https://github.com/Takahiro3D/switchbot-plug-py
@@ -64,17 +74,33 @@ Run `switchbot-plug --help` to verify installation.
 
 #### macOS Background Service (`launchd`)
 
-A generic `launchd` template is provided in [`contrib/macos/com.example.switchbot-plug.plist.template`](contrib/macos/com.example.switchbot-plug.plist.template):
+The `launchd` setup runs `switchbot-plug` through a wrapper script that reads the API token from the macOS Keychain. Run the following steps from a clone of this repository, after installing the CLI above.
 
-```bash
-sed -e "s/__USER__/$USER/g" \
-    -e "s|__WORKER_URL__|https://your-worker.workers.dev|g" \
-    -e "s/__API_TOKEN__/your-api-token/g" \
-    contrib/macos/com.example.switchbot-plug.plist.template \
-    > ~/Library/LaunchAgents/com.example.switchbot-plug.plist
+1. Store the API token in the Keychain. The prompt hides the input, so the token is not shown or saved in shell history:
 
-launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.example.switchbot-plug.plist
-```
+   ```bash
+   security add-generic-password -s switchbot-plug-api-token -a "$USER" -w
+   ```
+
+2. Install the wrapper script:
+
+   ```bash
+   mkdir -p ~/.local/bin
+   cp contrib/macos/run-switchbot-plug.sh ~/.local/bin/run-switchbot-plug.sh
+   chmod +x ~/.local/bin/run-switchbot-plug.sh
+   ```
+
+3. Create the launchd agent from the template, replacing `https://your-worker.workers.dev` with your Worker URL, then load it:
+
+   ```bash
+   sed -e "s/__USER__/$USER/g" \
+       -e "s/__LABEL__/com.$USER.switchbot-plug/g" \
+       -e "s|__WORKER_URL__|https://your-worker.workers.dev|g" \
+       contrib/macos/com.example.switchbot-plug.plist.template \
+       > ~/Library/LaunchAgents/com.$USER.switchbot-plug.plist
+
+   launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.$USER.switchbot-plug.plist
+   ```
 
 ### From Source (Development)
 

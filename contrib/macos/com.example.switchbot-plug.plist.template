@@ -3,16 +3,18 @@
 <plist version="1.0">
 <dict>
   <key>Label</key>
-  <string>com.example.switchbot-plug</string>
+  <string>__LABEL__</string>
 
   <key>ProgramArguments</key>
   <array>
-    <string>/Users/__USER__/.local/bin/switchbot-plug</string>
-    <string>--worker-url</string>
-    <string>__WORKER_URL__</string>
-    <string>--token</string>
-    <string>__API_TOKEN__</string>
+    <string>/Users/__USER__/.local/bin/run-switchbot-plug.sh</string>
   </array>
+
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>SWITCHBOT_PLUG_WORKER_URL</key>
+    <string>__WORKER_URL__</string>
+  </dict>
 
   <key>RunAtLoad</key>
   <true/>
