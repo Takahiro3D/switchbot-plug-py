@@ -43,7 +43,7 @@ Passively monitors and parses real-time power consumption, relay state (ON/OFF),
 
 ## Requirements
 
-- CPython 3.9+
+- CPython 3.10+
 - An OS and Bluetooth adapter supported by Bleak (macOS / CoreBluetooth, Linux / BlueZ, Windows 10/11 / WinRT)
 
 ---

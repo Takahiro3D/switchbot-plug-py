@@ -42,7 +42,7 @@ SwitchBot プラグミニ（JP/US）のアドバタイズパケット（BLE Adve
 
 ## 必要要件
 
-- CPython 3.9 以降
+- CPython 3.10 以降
 - Bleak が対応する OS と Bluetooth アダプター（macOS / CoreBluetooth、Linux / BlueZ、Windows 10/11 / WinRT）
 
 ---
