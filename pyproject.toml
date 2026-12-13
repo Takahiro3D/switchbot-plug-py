@@ -7,7 +7,7 @@ name = "switchbot-plug-py"
 version = "0.1.0"
 description = "SwitchBot Plug Mini BLE Advertisement Scanner in Python"
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 dependencies = [
     "bleak>=0.21.0",
 ]
@@ -19,3 +19,6 @@ dev = [
 
 [project.scripts]
 switchbot-plug = "switchbot_plug.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["switchbot_plug*"]

@@ -42,14 +42,66 @@ SwitchBot プラグミニ（JP/US）のアドバタイズパケット（BLE Adve
 
 ## 必要要件
 
-- CPython 3.9 以降
+- CPython 3.10 以降
 - Bleak が対応する OS と Bluetooth アダプター（macOS / CoreBluetooth、Linux / BlueZ、Windows 10/11 / WinRT）
 
 ---
 
 ## インストール & セットアップ
 
-### 仮想環境の作成とライブラリ導入
+### CLI ツールとしてインストール（推奨）
+
+#### GitHub Releases からインストール
+
+[Releases ページ](https://github.com/Takahiro3D/switchbot-plug-py/releases)から `.whl` ファイルのURLを使ってインストールします。`X.Y.Z` はリリースのバージョンに置き換えてください：
+
+```bash
+pipx install https://github.com/Takahiro3D/switchbot-plug-py/releases/download/vX.Y.Z/switchbot_plug_py-X.Y.Z-py3-none-any.whl
+# または
+uv tool install https://github.com/Takahiro3D/switchbot-plug-py/releases/download/vX.Y.Z/switchbot_plug_py-X.Y.Z-py3-none-any.whl
+```
+
+#### 最新のソースからインストール
+
+```bash
+pipx install git+https://github.com/Takahiro3D/switchbot-plug-py
+# または
+uv tool install git+https://github.com/Takahiro3D/switchbot-plug-py
+```
+
+インストール後、`switchbot-plug --help` で動作確認できます。
+
+#### macOS 常駐起動（`launchd`）
+
+`launchd` からは、macOS Keychain に保存した API トークンを読み込むラッパースクリプト経由で `switchbot-plug` を起動します。上記の CLI をインストールした後、このリポジトリをクローンした状態で次の手順を実行してください。
+
+1. API トークンを Keychain に保存します。入力内容は画面に表示されず、シェル履歴にも残りません：
+
+   ```bash
+   security add-generic-password -s switchbot-plug-api-token -a "$USER" -w
+   ```
+
+2. ラッパースクリプトを配置します：
+
+   ```bash
+   mkdir -p ~/.local/bin
+   cp contrib/macos/run-switchbot-plug.sh ~/.local/bin/run-switchbot-plug.sh
+   chmod +x ~/.local/bin/run-switchbot-plug.sh
+   ```
+
+3. テンプレートから launchd の設定を作成し、読み込みます。`https://your-worker.workers.dev` はご自身の Worker URL に置き換えてください：
+
+   ```bash
+   sed -e "s/__USER__/$USER/g" \
+       -e "s/__LABEL__/com.$USER.switchbot-plug/g" \
+       -e "s|__WORKER_URL__|https://your-worker.workers.dev|g" \
+       contrib/macos/com.example.switchbot-plug.plist.template \
+       > ~/Library/LaunchAgents/com.$USER.switchbot-plug.plist
+
+   launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.$USER.switchbot-plug.plist
+   ```
+
+### ソースコードから実行（開発用）
 
 ```bash
 cd switchbot-plug-py
@@ -59,7 +111,7 @@ python3 -m venv .venv
 source .venv/bin/activate  # Windows の場合は .venv\Scripts\activate
 
 # 依存パッケージのインストール
-pip install -r requirements.txt
+pip install -e ".[dev]"
 ```
 
 ---
