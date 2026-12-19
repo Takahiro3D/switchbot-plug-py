@@ -94,6 +94,47 @@ class TestScannerLogic(unittest.TestCase):
         self.assertEqual(len(self.received), 1)
         self.assertEqual(self.received[0].mac, "0C:4E:A0:36:08:46")
 
+    def test_heartbeat_emits_unchanged_sequence_after_interval(self):
+        now = [100.0]
+        scanner = SwitchBotPlugScanner.__new__(SwitchBotPlugScanner)
+        scanner.callback = self.received.append
+        scanner.target_mac = None
+        scanner.deduplicate = True
+        scanner.heartbeat_interval_sec = 60.0
+        scanner.debug = False
+        scanner._clock_fn = lambda: now[0]
+        scanner._last_sequences = {}
+        scanner._last_emitted_at = {}
+
+        mock_device = MagicMock()
+        mock_device.address = "0C:4E:A0:36:08:46"
+        mock_adv = MagicMock()
+        mock_adv.rssi = -60
+        mock_adv.manufacturer_data = {
+            0x0969: bytes([0x0C, 0x4E, 0xA0, 0x36, 0x08, 0x46, 5, 0x80, 0, 50, 0, 100])
+        }
+
+        # Initial packet -> emitted as "change"
+        scanner._handle_advertisement(mock_device, mock_adv)
+        self.assertEqual(len(self.received), 1)
+        self.assertEqual(self.received[0].sample_type, "change")
+
+        # Same sequence within 60s -> suppressed
+        now[0] = 130.0
+        scanner._handle_advertisement(mock_device, mock_adv)
+        self.assertEqual(len(self.received), 1)
+
+        # Same sequence after 60s -> emitted as "heartbeat"
+        now[0] = 160.0
+        scanner._handle_advertisement(mock_device, mock_adv)
+        self.assertEqual(len(self.received), 2)
+        self.assertEqual(self.received[1].sample_type, "heartbeat")
+
+        # Same sequence again before next 60s -> suppressed
+        now[0] = 190.0
+        scanner._handle_advertisement(mock_device, mock_adv)
+        self.assertEqual(len(self.received), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

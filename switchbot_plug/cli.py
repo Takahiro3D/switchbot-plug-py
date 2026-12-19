@@ -87,6 +87,7 @@ async def async_main(args: argparse.Namespace) -> None:
         callback=lambda data: handle_packet(data, args.json, args.debug, sender),
         target_mac=args.mac,
         deduplicate=not args.all,
+        heartbeat_interval_sec=args.heartbeat_interval,
         debug=args.debug,
     )
 
@@ -164,6 +165,12 @@ def main(argv: Optional[list] = None) -> int:
         type=float,
         default=0.0,
         help="Scan timeout in seconds (0 = continuous until Ctrl+C).",
+    )
+    parser.add_argument(
+        "--heartbeat-interval",
+        type=float,
+        default=60.0,
+        help="Interval in seconds to emit a heartbeat sample when sequence is unchanged (<= 0 to disable).",
     )
     parser.add_argument(
         "--worker-url",
