@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import time
 from typing import Callable, Dict, Optional
 
 try:
@@ -35,7 +36,9 @@ class SwitchBotPlugScanner:
         callback: Callable[[PlugMiniData], None],
         target_mac: Optional[str] = None,
         deduplicate: bool = True,
+        heartbeat_interval_sec: float = 60.0,
         debug: bool = False,
+        clock_fn: Callable[[], float] = time.monotonic,
     ):
         """Initialize SwitchBot Plug Scanner.
 
@@ -43,7 +46,10 @@ class SwitchBotPlugScanner:
             callback: Function called when a matching Plug Mini advertisement is received.
             target_mac: Optional MAC address to filter by (e.g. '0C:4E:A0:36:08:46').
             deduplicate: If True, suppress consecutive packets with unchanged sequence number.
+            heartbeat_interval_sec: Interval in seconds to emit a heartbeat sample when
+                deduplicate is True and sequence is unchanged. Set <= 0 to disable.
             debug: If True, log verbose advertisement details.
+            clock_fn: Monotonic clock function for heartbeat interval tracking.
         """
         if BleakScanner is None:
             raise ImportError(
@@ -54,8 +60,11 @@ class SwitchBotPlugScanner:
         self.callback = callback
         self.target_mac = normalize_mac(target_mac) if target_mac else None
         self.deduplicate = deduplicate
+        self.heartbeat_interval_sec = heartbeat_interval_sec
         self.debug = debug
+        self._clock_fn = clock_fn
         self._last_sequences: Dict[str, int] = {}
+        self._last_emitted_at: Dict[str, float] = {}
         self._scanner: Optional[BleakScanner] = None
 
     def _handle_advertisement(
@@ -93,12 +102,30 @@ class SwitchBotPlugScanner:
             ):
                 return
 
-        # Deduplication check by sequence number (per MAC)
+        # Deduplication check by sequence number (per MAC) with periodic heartbeat
         if self.deduplicate:
+            clock_fn = getattr(self, "_clock_fn", time.monotonic)
+            heartbeat_interval = getattr(self, "heartbeat_interval_sec", 60.0)
+            last_emitted_map = getattr(self, "_last_emitted_at", None)
+            if last_emitted_map is None:
+                last_emitted_map = {}
+                self._last_emitted_at = last_emitted_map
+
+            now = clock_fn()
             last_seq = self._last_sequences.get(plug_data.mac)
             if last_seq == plug_data.sequence:
-                return
-            self._last_sequences[plug_data.mac] = plug_data.sequence
+                last_emitted = last_emitted_map.get(plug_data.mac)
+                if (
+                    heartbeat_interval > 0
+                    and (last_emitted is None or (now - last_emitted) >= heartbeat_interval)
+                ):
+                    plug_data.sample_type = "heartbeat"
+                    last_emitted_map[plug_data.mac] = now
+                else:
+                    return
+            else:
+                self._last_sequences[plug_data.mac] = plug_data.sequence
+                last_emitted_map[plug_data.mac] = now
 
         self.callback(plug_data)
 

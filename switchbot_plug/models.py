@@ -37,6 +37,7 @@ class PlugMiniData:
     ble_rssi: Optional[int] = None
     raw_payload: Optional[bytes] = None
     timestamp: datetime = field(default_factory=datetime.now)
+    sample_type: str = "change"
 
     def __str__(self) -> str:
         state_str = "ON" if self.is_on else "OFF"

@@ -58,6 +58,7 @@ def serialize_reading(data: PlugMiniData) -> dict:
         "sync_utc_time_flag": data.sync_utc_time_flag,
         "wifi_rssi": data.wifi_rssi,
         "ble_rssi": ble_rssi,
+        "sample_type": data.sample_type,
     }
 
 
